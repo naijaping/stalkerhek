@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/ioutil"
 	"log"
 	"net/http"
@@ -15,10 +16,6 @@ import (
 // Handshake reserves a offered token in Portal. If offered token is not available - new one will be issued by stalker portal, reservedMAG254 and Stalker's config will be updated.
 func (p *Portal) handshake() error {
 	// This HTTP request has different headers from the rest of HTTP requests, so perform it manually
-	type tmpStruct struct {
-		Js map[string]interface{} `json:"js"`
-	}
-	var tmp tmpStruct
 
 	req, err := http.NewRequest("GET", p.Location+"?type=stb&action=handshake&token="+p.Token+"&JsHttpRequest=1-xml", nil)
 	if err != nil {
@@ -43,24 +40,15 @@ func (p *Portal) handshake() error {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("handshake rejected: HTTP %d", resp.StatusCode)
+	}
 	contents, err := ioutil.ReadAll(resp.Body)
 	if err != nil {
 		return err
 	}
 
-	if err = json.Unmarshal(contents, &tmp); err != nil {
-		log.Println(string(contents))
-		return err
-	}
-
-	token, ok := tmp.Js["token"]
-	if !ok || token == "" {
-		// Token accepted. Using accepted token
-		return nil
-	}
-	// Server provided new token. Using new provided token
-	p.Token = token.(string)
-	return nil
+	return p.acceptHandshake(contents)
 }
 
 // Authenticate associates credentials with token. In other words - logs you in
@@ -145,7 +133,21 @@ func (p *Portal) authenticateWithDeviceIDs() (err error) {
 	var tmp tmpStruct
 
 	log.Println("Authenticating with DeviceId and DeviceId2")
-	content, err := p.httpRequest(p.Location + "?type=stb&action=get_profile&JsHttpRequest=1-xml&hd=1&sn=" + p.SerialNumber + "&stb_type=" + p.Model + "&device_id=" + p.DeviceID + "&device_id2=" + p.DeviceID2 + "&auth_second_step=1")
+	endpoint, err := url.Parse(p.Location)
+	if err != nil {
+		return err
+	}
+	query := endpoint.Query()
+	for key, value := range map[string]string{
+		"type": "stb", "action": "get_profile", "JsHttpRequest": "1-xml",
+		"hd": "1", "sn": p.SerialNumber, "stb_type": p.Model,
+		"device_id": p.DeviceID, "device_id2": p.DeviceID2,
+		"signature": p.Signature, "auth_second_step": "1",
+	} {
+		query.Set(key, value)
+	}
+	endpoint.RawQuery = query.Encode()
+	content, err := p.httpRequest(endpoint.String())
 
 	if err != nil {
 		log.Println("HTTP authentication request failed")
@@ -155,12 +157,11 @@ func (p *Portal) authenticateWithDeviceIDs() (err error) {
 	dec := json.NewDecoder(bytes.NewReader(content))
 	dec.UseNumber()
 	if err = dec.Decode(&tmp); err != nil {
-		log.Println("Unexpected authentication response")
+		log.Println("Device profile response:", responseShape(content))
 		return err
 	}
 
-	log.Println("Logging in to Stalker says:")
-	log.Println(tmp.Text)
+	log.Println("Device profile response:", responseShape(content))
 
 	id := ""
 	switch v := tmp.Js.Id.(type) {
@@ -176,6 +177,54 @@ func (p *Portal) authenticateWithDeviceIDs() (err error) {
 		return nil
 	}
 
-	// questionable, but probably bad credentials
-	return errors.New("invalid credentials")
+	// Report the observed failure without assuming credentials are wrong.
+	return fmt.Errorf("device profile rejected: no usable account ID (%s)", responseShape(content))
+}
+
+// responseShape reports only JSON types and known field presence, never values.
+func responseShape(body []byte) string {
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(body, &envelope) != nil {
+		return "invalid JSON; body omitted"
+	}
+	raw := bytes.TrimSpace(envelope["js"])
+	if len(raw) == 0 {
+		return "js missing"
+	}
+	if bytes.Equal(raw, []byte("null")) {
+		return "js null"
+	}
+	if raw[0] == '[' {
+		return "js array"
+	}
+	if raw[0] != '{' {
+		return "js scalar"
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return "js invalid object"
+	}
+	_, token := fields["token"]
+	_, id := fields["id"]
+	return fmt.Sprintf("js object; token field=%t; id field=%t", token, id)
+}
+
+func (p *Portal) acceptHandshake(body []byte) error {
+	var envelope struct {
+		JS json.RawMessage `json:"js"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return errors.New("handshake rejected: invalid JSON; body omitted")
+	}
+	var payload struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(envelope.JS, &payload); err != nil {
+		return fmt.Errorf("handshake rejected: expected token object (%s)", responseShape(body))
+	}
+	if strings.TrimSpace(payload.Token) == "" {
+		return fmt.Errorf("handshake rejected: no non-empty token (%s)", responseShape(body))
+	}
+	p.Token = payload.Token
+	return nil
 }
