@@ -34,7 +34,7 @@ func (p *Portal) handshake() error {
 		req.Header.Set("Origin", u.Scheme+"://"+u.Host)
 	}
 
-	resp, err := HTTPClient.Do(req)
+	resp, err := p.sessionClient().Do(req)
 	if err != nil {
 		return err
 	}
@@ -87,10 +87,10 @@ func (p *Portal) authenticate() (err error) {
 		req.Header.Set("Referer", u.Scheme+"://"+u.Host+"/")
 		req.Header.Set("Origin", u.Scheme+"://"+u.Host)
 	}
-	cookieText := "PHPSESSID=null; sn=" + url.QueryEscape(p.SerialNumber) + "; mac=" + url.QueryEscape(p.MAC) + "; stb_lang=en; timezone=" + url.QueryEscape(p.TimeZone) + ";"
+	cookieText := "sn=" + url.QueryEscape(p.SerialNumber) + "; mac=" + url.QueryEscape(p.MAC) + "; stb_lang=en; timezone=" + url.QueryEscape(p.TimeZone) + ";"
 	req.Header.Set("Cookie", cookieText)
 
-	resp, err := HTTPClient.Do(req)
+	resp, err := p.sessionClient().Do(req)
 	if err != nil {
 		log.Println("HTTP authentication request failed")
 		return err
@@ -142,9 +142,13 @@ func (p *Portal) authenticateWithDeviceIDs() (err error) {
 		"type": "stb", "action": "get_profile", "JsHttpRequest": "1-xml",
 		"hd": "1", "sn": p.SerialNumber, "stb_type": p.Model,
 		"device_id": p.DeviceID, "device_id2": p.DeviceID2,
-		"signature": p.Signature, "auth_second_step": "1",
+		"auth_second_step": "1",
 	} {
 		query.Set(key, value)
+	}
+	query.Del("signature")
+	if signature := strings.TrimSpace(p.Signature); signature != "" && !strings.EqualFold(signature, defaultSignature) {
+		query.Set("signature", signature)
 	}
 	endpoint.RawQuery = query.Encode()
 	content, err := p.httpRequest(endpoint.String())
@@ -206,7 +210,31 @@ func responseShape(body []byte) string {
 	}
 	_, token := fields["token"]
 	_, id := fields["id"]
-	return fmt.Sprintf("js object; token field=%t; id field=%t", token, id)
+	summary := fmt.Sprintf("js object; token field=%t; id field=%t", token, id)
+	// Only named protocol flags are inspected. Text and arbitrary values stay private.
+	for _, key := range []string{"status", "error", "error_code", "not_valid", "blocked", "auth", "auth_second_step"} {
+		for _, scope := range []struct {
+			name   string
+			fields map[string]json.RawMessage
+		}{{"js", fields}, {"response", envelope}} {
+			raw, exists := scope.fields[key]
+			if !exists {
+				continue
+			}
+			var flag bool
+			if json.Unmarshal(raw, &flag) == nil {
+				summary += fmt.Sprintf("; %s.%s=%t", scope.name, key, flag)
+				continue
+			}
+			var number json.Number
+			if len(raw) > 0 && raw[0] != '"' && json.Unmarshal(raw, &number) == nil && len(number.String()) <= 10 {
+				summary += fmt.Sprintf("; %s.%s=%s", scope.name, key, number.String())
+				continue
+			}
+			summary += fmt.Sprintf("; %s.%s present (value omitted)", scope.name, key)
+		}
+	}
+	return summary
 }
 
 func (p *Portal) acceptHandshake(body []byte) error {

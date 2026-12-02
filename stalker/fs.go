@@ -8,8 +8,10 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v2"
@@ -39,9 +41,9 @@ var HTTPClient = &http.Client{
 			KeepAlive: 30 * time.Second,
 		}).DialContext,
 		ForceAttemptHTTP2:     false,
-		MaxIdleConns:        100,
-		MaxIdleConnsPerHost: 10,
-		IdleConnTimeout:     90 * time.Second,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   10,
+		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 15 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
@@ -51,6 +53,9 @@ var HTTPClient = &http.Client{
 
 // Portal represents Stalker portal
 type Portal struct {
+	sessionOnce sync.Once
+	sessionHTTP *http.Client
+
 	Model        string `yaml:"model"`
 	SerialNumber string `yaml:"serial_number"`
 	DeviceID     string `yaml:"device_id"`
@@ -214,4 +219,14 @@ func randomToken() string {
 		b[i] = allowlist[rand.Intn(len(allowlist))]
 	}
 	return string(b)
+}
+
+// Each profile keeps its own cookies while reusing the configured transport.
+func (p *Portal) sessionClient() *http.Client {
+	p.sessionOnce.Do(func() {
+		client := *HTTPClient
+		client.Jar, _ = cookiejar.New(nil)
+		p.sessionHTTP = &client
+	})
+	return p.sessionHTTP
 }

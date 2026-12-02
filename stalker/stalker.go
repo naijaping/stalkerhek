@@ -72,11 +72,11 @@ func (p *Portal) httpRequest(link string) ([]byte, error) {
 		req.Header.Set("Origin", u.Scheme+"://"+u.Host)
 	}
 
-	cookieText := "PHPSESSID=null; sn=" + url.QueryEscape(p.SerialNumber) + "; mac=" + url.QueryEscape(p.MAC) + "; stb_lang=en; timezone=" + url.QueryEscape(p.TimeZone) + ";"
+	cookieText := "sn=" + url.QueryEscape(p.SerialNumber) + "; mac=" + url.QueryEscape(p.MAC) + "; stb_lang=en; timezone=" + url.QueryEscape(p.TimeZone) + ";"
 
 	req.Header.Set("Cookie", cookieText)
 
-	resp, err := HTTPClient.Do(req)
+	resp, err := p.sessionClient().Do(req)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,9 @@
 package stalker
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -48,3 +51,60 @@ func TestResponseShapeOmitsValues(t *testing.T) {
 		t.Fatalf("unexpected shape: %s", got)
 	}
 }
+
+func TestDeviceProfileSessionAndSignature(t *testing.T) {
+	for _, signature := range []string{"", defaultSignature, "explicit-signature"} {
+		t.Run(signature, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("action") == "handshake" {
+					http.SetCookie(w, &http.Cookie{Name: "PHPSESSID", Value: "session-secret", Path: "/"})
+					w.Write([]byte(`{"js":{"token":"token-secret"}}`))
+					return
+				}
+				cookie, err := r.Cookie("PHPSESSID")
+				if err != nil || cookie.Value != "session-secret" {
+					t.Error("session cookie not preserved")
+				}
+				expected := signature
+				if expected == defaultSignature {
+					expected = ""
+				}
+				value, present := r.URL.Query()["signature"]
+				if expected == "" && present {
+					t.Error("placeholder signature sent")
+				}
+				if expected != "" && (!present || value[0] != expected) {
+					t.Error("explicit signature not sent")
+				}
+				if r.Header.Get("Authorization") != "Bearer token-secret" {
+					t.Error("missing bearer token")
+				}
+				w.Write([]byte(`{"js":{"id":123}}`))
+			}))
+			defer server.Close()
+			p := &Portal{Location: server.URL, Signature: signature}
+			if err := p.handshake(); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.authenticateWithDeviceIDs(); err != nil {
+				t.Fatal(err)
+			}
+			other := &Portal{}
+			if len(other.sessionClient().Jar.Cookies(mustURL(server.URL))) != 0 {
+				t.Fatal("cookies shared across profiles")
+			}
+		})
+	}
+}
+
+func TestDiagnosticFlags(t *testing.T) {
+	got := responseShape([]byte(`{"js":{"not_valid":true,"error":"PRIVATE_MESSAGE","error_code":403},"text":"PRIVATE_TEXT"}`))
+	if !strings.Contains(got, "js.not_valid=true") || !strings.Contains(got, "js.error_code=403") {
+		t.Fatalf("missing flags: %s", got)
+	}
+	if strings.Contains(got, "PRIVATE") {
+		t.Fatal("private values leaked")
+	}
+}
+
+func mustURL(s string) *url.URL { u, _ := url.Parse(s); return u }
