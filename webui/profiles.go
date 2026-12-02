@@ -321,6 +321,7 @@ func StartProfileServices(p Profile) {
 			Rewrite bool   `yaml:"rewrite"`
 		}{Enabled: p.ProxyPort > 0, Bind: fmt.Sprintf("0.0.0.0:%d", p.ProxyPort), Rewrite: p.ProxyPort > 0 && p.HlsPort > 0},
 	}
+	SetProfileAccount(p.ID, stalker.AccountInfo{})
 	// Authenticate (soft timeout: 3 tries)
 	{
 		const maxAttempts = 3
@@ -367,6 +368,7 @@ func StartProfileServices(p Profile) {
 		return
 	}
 	SetProfileValidating(p.ID, p.Name, "Retrieving channels...")
+	SetProfileAccount(p.ID, cfg.Portal.AccountInfo())
 	AppendProfileLog(p.ID, "Authentication OK")
 	AppendProfileLog(p.ID, "Retrieving channels")
 	// Retrieve channels (soft timeout: 3 tries)
@@ -1361,6 +1363,12 @@ func RegisterProfileHandlers(mux *http.ServeMux, onStart func()) {
           if(s.phase==='error') lines.push('Tip: open Instance Logs for details.');
           if(s.hls_port) lines.push('HLS port: '+s.hls_port);
           if(s.channels) lines.push('Available channels: '+s.channels);
+          const account = s.account || {};
+          lines.push('Tariff expiry: '+(account.tariff_expiry || 'Unknown'));
+          if(account.billing_expiry) lines.push('Billing expiry: '+account.billing_expiry);
+          lines.push('Portal status code: '+(account.status || 'Unknown'));
+          lines.push('Blocked: '+(account.blocked || 'Unknown'));
+          if(account.checked_at) lines.push('Account last checked: '+new Date(account.checked_at).toLocaleString());
           if(s.running && s.enabled_channels != null) lines.push('Active channels: '+s.enabled_channels);
           if(s.busy) lines.push('Starting in progress…');
           if(lines.length===0) lines.push('');

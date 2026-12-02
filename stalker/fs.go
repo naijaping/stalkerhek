@@ -53,6 +53,8 @@ var HTTPClient = &http.Client{
 
 // Portal represents Stalker portal
 type Portal struct {
+	accountMu       sync.RWMutex
+	accountInfo     AccountInfo
 	STBEmuTV        bool `yaml:"stbemu_tv"`
 	handshakeRandom string
 

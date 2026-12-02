@@ -193,6 +193,7 @@ func (p *Portal) authenticateWithDeviceIDs() (err error) {
 		id = v.String()
 	}
 	if id != "" {
+		p.captureAccountInfo(content)
 		log.Println("Authenticated as " + tmp.Js.Fname)
 		return nil
 	}

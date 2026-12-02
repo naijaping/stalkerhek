@@ -14,21 +14,22 @@ import (
 
 // ProfileStatus represents per-profile status in dashboard
 type ProfileStatus struct {
-	ID               int      `json:"id"`
-	Name             string   `json:"name"`
-	Phase            string   `json:"phase"`
-	Message          string   `json:"message"`
-	Channels         int      `json:"channels"`
-	EnabledChannels  int      `json:"enabled_channels"`
-	HlsPort          int      `json:"hls_port"`
-	TimeZone         string   `json:"timezone"`
-	SampleChannels   []string `json:"sample_channels"`
-	CategoriesCount  int      `json:"categories_count"`
-	SampleCategories []string `json:"sample_categories"`
-	HLS              string   `json:"hls"`
-	Proxy            string   `json:"proxy"`
-	Running          bool     `json:"running"`
-	Busy             bool     `json:"busy"`
+	Account          stalker.AccountInfo `json:"account"`
+	ID               int                 `json:"id"`
+	Name             string              `json:"name"`
+	Phase            string              `json:"phase"`
+	Message          string              `json:"message"`
+	Channels         int                 `json:"channels"`
+	EnabledChannels  int                 `json:"enabled_channels"`
+	HlsPort          int                 `json:"hls_port"`
+	TimeZone         string              `json:"timezone"`
+	SampleChannels   []string            `json:"sample_channels"`
+	CategoriesCount  int                 `json:"categories_count"`
+	SampleCategories []string            `json:"sample_categories"`
+	HLS              string              `json:"hls"`
+	Proxy            string              `json:"proxy"`
+	Running          bool                `json:"running"`
+	Busy             bool                `json:"busy"`
 }
 
 var (
@@ -90,6 +91,14 @@ func SetProfileSummary(id int, tz string, sampleChannels []string, categoriesCou
 	s.SampleChannels = sampleChannels
 	s.CategoriesCount = categoriesCount
 	s.SampleCategories = sampleCategories
+	pstate[id] = s
+	psMu.Unlock()
+}
+
+func SetProfileAccount(id int, info stalker.AccountInfo) {
+	psMu.Lock()
+	s := pstate[id]
+	s.Account = info
 	pstate[id] = s
 	psMu.Unlock()
 }

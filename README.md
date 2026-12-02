@@ -156,6 +156,18 @@ You can:
 - Copy HLS/Proxy URLs
 - Open logs (`/logs`) for troubleshooting
 
+### Portal account details
+
+Profile cards show tariff expiry, billing expiry when supplied, the portal's raw
+status code, and whether it reports the account blocked. These are read from the
+existing successful device-profile response; no extra portal requests are made.
+Missing dates and all-zero placeholder dates are shown as unknown. Dates without
+a timezone are displayed exactly as supplied by the portal.
+
+Account details refresh when the profile connects successfully. The last-checked
+time identifies the snapshot; stopping a profile does not refresh it. These fields
+are informational and do not change authentication or streaming behavior.
+
 ### Logs
 Open `/logs` to see live logs.
 
