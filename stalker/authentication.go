@@ -143,8 +143,19 @@ func (p *Portal) authenticateWithDeviceIDs() (err error) {
 		"hd": "1", "sn": p.SerialNumber, "stb_type": p.Model,
 		"device_id": p.DeviceID, "device_id2": p.DeviceID2,
 		"auth_second_step": "1",
+		"not_valid_token":  "0", "video_out": "hdmi", "num_banks": "2", "hw_version_2": "v2",
 	} {
 		query.Set(key, value)
+	}
+	if p.handshakeRandom != "" {
+		metrics, err := json.Marshal(map[string]string{
+			"mac": p.MAC, "model": p.Model, "type": "STB",
+			"random": p.handshakeRandom, "sn": p.SerialNumber,
+		})
+		if err != nil {
+			return err
+		}
+		query.Set("metrics", string(metrics))
 	}
 	query.Del("signature")
 	if signature := strings.TrimSpace(p.Signature); signature != "" && !strings.EqualFold(signature, defaultSignature) {
@@ -238,6 +249,7 @@ func responseShape(body []byte) string {
 }
 
 func (p *Portal) acceptHandshake(body []byte) error {
+	p.handshakeRandom = ""
 	var envelope struct {
 		JS json.RawMessage `json:"js"`
 	}
@@ -245,7 +257,9 @@ func (p *Portal) acceptHandshake(body []byte) error {
 		return errors.New("handshake rejected: invalid JSON; body omitted")
 	}
 	var payload struct {
-		Token string `json:"token"`
+		Token    string `json:"token"`
+		Random   string `json:"random"`
+		NotValid int    `json:"not_valid"`
 	}
 	if err := json.Unmarshal(envelope.JS, &payload); err != nil {
 		return fmt.Errorf("handshake rejected: expected token object (%s)", responseShape(body))
@@ -253,6 +267,10 @@ func (p *Portal) acceptHandshake(body []byte) error {
 	if strings.TrimSpace(payload.Token) == "" {
 		return fmt.Errorf("handshake rejected: no non-empty token (%s)", responseShape(body))
 	}
+	if payload.NotValid != 0 {
+		return errors.New("handshake rejected: server marked token invalid")
+	}
+	p.handshakeRandom = payload.Random
 	p.Token = payload.Token
 	return nil
 }

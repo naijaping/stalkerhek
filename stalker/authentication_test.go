@@ -1,6 +1,7 @@
 package stalker
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -58,12 +59,24 @@ func TestDeviceProfileSessionAndSignature(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Query().Get("action") == "handshake" {
 					http.SetCookie(w, &http.Cookie{Name: "PHPSESSID", Value: "session-secret", Path: "/"})
-					w.Write([]byte(`{"js":{"token":"token-secret"}}`))
+					w.Write([]byte(`{"js":{"token":"token-secret","random":"challenge-from-server","not_valid":0}}`))
 					return
 				}
 				cookie, err := r.Cookie("PHPSESSID")
 				if err != nil || cookie.Value != "session-secret" {
 					t.Error("session cookie not preserved")
+				}
+				var metrics map[string]string
+				if err := json.Unmarshal([]byte(r.URL.Query().Get("metrics")), &metrics); err != nil {
+					t.Errorf("invalid metrics: %v", err)
+				}
+				if metrics["random"] != "challenge-from-server" || metrics["mac"] != "test-mac" || metrics["model"] != "MAG250" || metrics["sn"] != "test-serial" || metrics["type"] != "STB" {
+					t.Error("profile metrics do not match handshake and device")
+				}
+				for key, expected := range map[string]string{"not_valid_token": "0", "video_out": "hdmi", "num_banks": "2", "hw_version_2": "v2"} {
+					if r.URL.Query().Get(key) != expected {
+						t.Errorf("missing profile parameter %s", key)
+					}
 				}
 				expected := signature
 				if expected == defaultSignature {
@@ -82,7 +95,7 @@ func TestDeviceProfileSessionAndSignature(t *testing.T) {
 				w.Write([]byte(`{"js":{"id":123}}`))
 			}))
 			defer server.Close()
-			p := &Portal{Location: server.URL, Signature: signature}
+			p := &Portal{Location: server.URL, Signature: signature, MAC: "test-mac", Model: "MAG250", SerialNumber: "test-serial"}
 			if err := p.handshake(); err != nil {
 				t.Fatal(err)
 			}
@@ -108,3 +121,25 @@ func TestDiagnosticFlags(t *testing.T) {
 }
 
 func mustURL(s string) *url.URL { u, _ := url.Parse(s); return u }
+
+func TestHandshakeChallengeLifecycle(t *testing.T) {
+	p := &Portal{}
+	if err := p.acceptHandshake([]byte(`{"js":{"token":"first","random":"first-challenge"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if p.handshakeRandom != "first-challenge" {
+		t.Fatal("challenge not stored")
+	}
+	if err := p.acceptHandshake([]byte(`{"js":{"token":"legacy"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if p.handshakeRandom != "" {
+		t.Fatal("stale challenge retained")
+	}
+	if err := p.acceptHandshake([]byte(`{"js":{"token":"rejected","random":"invalid-challenge","not_valid":1}}`)); err == nil {
+		t.Fatal("invalid token accepted")
+	}
+	if p.Token != "legacy" || p.handshakeRandom != "" {
+		t.Fatal("rejected handshake changed session")
+	}
+}

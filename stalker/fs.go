@@ -53,6 +53,8 @@ var HTTPClient = &http.Client{
 
 // Portal represents Stalker portal
 type Portal struct {
+	handshakeRandom string
+
 	sessionOnce sync.Once
 	sessionHTTP *http.Client
 
