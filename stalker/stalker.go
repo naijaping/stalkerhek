@@ -76,6 +76,7 @@ func (p *Portal) httpRequest(link string) ([]byte, error) {
 
 	req.Header.Set("Cookie", cookieText)
 
+	p.applySTBEmuTVHeaders(req)
 	resp, err := p.sessionClient().Do(req)
 	if err != nil {
 		return nil, err
@@ -141,4 +142,28 @@ func (p *Portal) watchdogUpdate() error {
 	}
 
 	return nil
+}
+
+// Match the captured STBEmuTV protocol identity without replaying session secrets.
+func (p *Portal) applySTBEmuTVHeaders(req *http.Request) {
+	if !p.STBEmuTV {
+		return
+	}
+	req.Header.Set("User-Agent", "StbEmuTV/1011.6 CFNetwork/3896.100.1.1.1 Darwin/27.0.0")
+	req.Header.Set("Accept-Language", "en-us")
+	for _, key := range []string{"X-User-Agent", "Origin", "Referer", "Cache-Control", "Pragma"} {
+		req.Header.Del(key)
+	}
+	req.Header.Del("Cookie")
+	req.AddCookie(&http.Cookie{Name: "mac", Value: p.MAC})
+	req.AddCookie(&http.Cookie{Name: "stb_lang", Value: "en_GB"})
+	req.AddCookie(&http.Cookie{Name: "timezone", Value: p.TimeZone})
+	if req.URL.Query().Get("action") == "handshake" {
+		query := req.URL.Query()
+		query.Del("token")
+		req.URL.RawQuery = query.Encode()
+		if p.Token != "" {
+			req.Header.Set("Authorization", "Bearer "+p.Token)
+		}
+	}
 }

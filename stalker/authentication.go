@@ -34,6 +34,7 @@ func (p *Portal) handshake() error {
 		req.Header.Set("Origin", u.Scheme+"://"+u.Host)
 	}
 
+	p.applySTBEmuTVHeaders(req)
 	resp, err := p.sessionClient().Do(req)
 	if err != nil {
 		return err
@@ -90,6 +91,7 @@ func (p *Portal) authenticate() (err error) {
 	cookieText := "sn=" + url.QueryEscape(p.SerialNumber) + "; mac=" + url.QueryEscape(p.MAC) + "; stb_lang=en; timezone=" + url.QueryEscape(p.TimeZone) + ";"
 	req.Header.Set("Cookie", cookieText)
 
+	p.applySTBEmuTVHeaders(req)
 	resp, err := p.sessionClient().Do(req)
 	if err != nil {
 		log.Println("HTTP authentication request failed")
@@ -156,6 +158,9 @@ func (p *Portal) authenticateWithDeviceIDs() (err error) {
 			return err
 		}
 		query.Set("metrics", string(metrics))
+	}
+	if p.STBEmuTV {
+		query.Del("stb_type")
 	}
 	query.Del("signature")
 	if signature := strings.TrimSpace(p.Signature); signature != "" && !strings.EqualFold(signature, defaultSignature) {

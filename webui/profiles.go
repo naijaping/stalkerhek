@@ -26,6 +26,7 @@ import (
 // Profile represents a user-defined configuration profile
 // containing portal credentials and per-profile service ports.
 type Profile struct {
+	STBEmuTV bool `json:"stbemu_tv,omitempty"`
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
 	PortalURL string `json:"portal_url"`
@@ -297,6 +298,7 @@ func StartProfileServices(p Profile) {
 	cfg := &stalker.Config{
 		Portal: &stalker.Portal{
 			Model:        pd.Model,
+			STBEmuTV:     pd.STBEmuTV,
 			SerialNumber: pd.SerialNumber,
 			DeviceID:     pd.DeviceID,
 			DeviceID2:    pd.DeviceID2,
@@ -558,6 +560,7 @@ func RegisterProfileHandlers(mux *http.ServeMux, onStart func()) {
 		hlsStr := strings.TrimSpace(r.FormValue("hls_port"))
 		proxyStr := strings.TrimSpace(r.FormValue("proxy_port"))
 		model := strings.TrimSpace(r.FormValue("model"))
+		stbEmuTV := r.FormValue("stbemu_tv") == "true"
 		serialNumber := strings.TrimSpace(r.FormValue("serial_number"))
 		deviceID := strings.TrimSpace(r.FormValue("device_id"))
 		deviceID2 := strings.TrimSpace(r.FormValue("device_id2"))
@@ -615,6 +618,7 @@ func RegisterProfileHandlers(mux *http.ServeMux, onStart func()) {
 					profiles[i].HlsPort = hlsPort
 					profiles[i].ProxyPort = proxyPort
 					profiles[i].Model = model
+					profiles[i].STBEmuTV = stbEmuTV
 					profiles[i].SerialNumber = serialNumber
 					profiles[i].DeviceID = deviceID
 					profiles[i].DeviceID2 = deviceID2
@@ -646,6 +650,7 @@ func RegisterProfileHandlers(mux *http.ServeMux, onStart func()) {
 			HlsPort:      hlsPort,
 			ProxyPort:    proxyPort,
 			Model:        model,
+			STBEmuTV:     stbEmuTV,
 			SerialNumber: serialNumber,
 			DeviceID:     deviceID,
 			DeviceID2:    deviceID2,
@@ -948,6 +953,9 @@ func RegisterProfileHandlers(mux *http.ServeMux, onStart func()) {
               <input id="device_id2" name="device_id2" placeholder="64-character hex (auto-generated if empty)" maxlength="64" title="64-character hexadecimal secondary device ID (leave empty for default)" />
               <div style="font-size:12px;color:var(--muted);margin-top:4px">64-char hex, default: all f's</div>
               
+              <label for="stbemu_tv">Client compatibility</label>
+              <select id="stbemu_tv" name="stbemu_tv"><option value="false">Standard MAG</option><option value="true">STBEmuTV</option></select>
+              <div style="font-size:12px;color:var(--muted);margin-top:4px">Match STBEmuTV request headers. Copy the model and timezone from your working profile.</div>
               <label for="signature" style="margin-top:10px">Signature <span style="color:var(--muted);font-size:.85em">(optional)</span></label>
               <input id="signature" name="signature" placeholder="64-character hex (auto-generated if empty)" maxlength="64" title="64-character hexadecimal signature (leave empty for default)" />
               <div style="font-size:12px;color:var(--muted);margin-top:4px">64-char hex, default: all f's</div>
@@ -981,7 +989,7 @@ func RegisterProfileHandlers(mux *http.ServeMux, onStart func()) {
       <div class="sub">Start or stop streaming, copy your links, or update your details. Editing will stop the stream first for safety.</div>
       <div id="profiles" class="profiles">
         {{range .Profiles}}
-          <div class="p" data-id="{{.ID}}" data-name="{{.Name}}" data-portal="{{.PortalURL}}" data-mac="{{.MAC}}" data-hls="{{.HlsPort}}" data-proxy="{{.ProxyPort}}" data-model="{{.Model}}" data-serial="{{.SerialNumber}}" data-deviceid="{{.DeviceID}}" data-deviceid2="{{.DeviceID2}}" data-signature="{{.Signature}}" data-timezone="{{.TimeZone}}" data-username="{{.Username}}" data-password="{{.Password}}" data-watchdog="{{.WatchDogTime}}">
+          <div class="p" data-id="{{.ID}}" data-name="{{.Name}}" data-portal="{{.PortalURL}}" data-mac="{{.MAC}}" data-hls="{{.HlsPort}}" data-proxy="{{.ProxyPort}}" data-stbemu="{{.STBEmuTV}}" data-model="{{.Model}}" data-serial="{{.SerialNumber}}" data-deviceid="{{.DeviceID}}" data-deviceid2="{{.DeviceID2}}" data-signature="{{.Signature}}" data-timezone="{{.TimeZone}}" data-username="{{.Username}}" data-password="{{.Password}}" data-watchdog="{{.WatchDogTime}}">
             <div class="phead">
               <div>
                 <div class="pname">{{if .Name}}{{.Name}}{{else}}Profile {{.ID}}{{end}}</div>
@@ -1100,6 +1108,8 @@ func RegisterProfileHandlers(mux *http.ServeMux, onStart func()) {
         <input id="qe_device_id2" name="device_id2" placeholder="64-character hex (auto-generated if empty)" maxlength="64" />
         <div style="font-size:11px;color:var(--muted);margin-bottom:12px">64-char hex, default: all f's</div>
 
+        <label>Client compatibility</label>
+        <select id="qe_stbemu_tv" name="stbemu_tv"><option value="false">Standard MAG</option><option value="true">STBEmuTV</option></select>
         <label>Signature <span style="color:var(--muted);font-size:.85em">(optional)</span></label>
         <input id="qe_signature" name="signature" placeholder="64-character hex (auto-generated if empty)" maxlength="64" />
         <div style="font-size:11px;color:var(--muted);margin-bottom:12px">64-char hex, default: all f's</div>
@@ -1311,6 +1321,7 @@ func RegisterProfileHandlers(mux *http.ServeMux, onStart func()) {
       document.getElementById('mac').value=mac;
       document.getElementById('hls_port').value = hls === '0' ? '' : hls;
       document.getElementById('proxy_port').value = proxy === '0' ? '' : proxy;
+      document.getElementById('stbemu_tv').value=card.getAttribute('data-stbemu')||'false';
       document.getElementById('model').value=card.getAttribute('data-model')||'';
       document.getElementById('serial_number').value=card.getAttribute('data-serial')||'';
       document.getElementById('device_id').value=card.getAttribute('data-deviceid')||'';
@@ -1402,6 +1413,7 @@ func RegisterProfileHandlers(mux *http.ServeMux, onStart func()) {
 		document.getElementById('qe_password').value = card.getAttribute('data-password')||'';
 		document.getElementById('qe_model').value = card.getAttribute('data-model')||'';
 		document.getElementById('qe_serial_number').value = card.getAttribute('data-serial')||'';
+		document.getElementById('qe_stbemu_tv').value = card.getAttribute('data-stbemu')||'false';
 		document.getElementById('qe_device_id').value = card.getAttribute('data-deviceid')||'';
 		document.getElementById('qe_device_id2').value = card.getAttribute('data-deviceid2')||'';
 		document.getElementById('qe_signature').value = card.getAttribute('data-signature')||'';

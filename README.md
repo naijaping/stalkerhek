@@ -258,6 +258,19 @@ All other fields are **optional** and use safe defaults automatically:
 
 **Recommendation:** Leave all advanced fields empty unless your provider specifically requires custom values. The system will use proven defaults that work for most providers.
 
+### STBEmuTV compatibility
+
+If a profile works in STBEmuTV but fails with the standard MAG requests, edit
+**Advanced Portal Settings → Client compatibility → STBEmuTV** and save.
+Copy the model, serial number, device IDs, and timezone from the working client.
+Leave the signature blank if the working client does not provide one.
+
+This optional mode uses the captured STBEmuTV client headers, raw device cookies,
+and profile parameter layout. Tokens, session cookies, and the metrics challenge
+are acquired from the portal; no captured account or session values are bundled.
+The standard MAG mode remains the default. Compatibility still depends on the
+portal and account configuration.
+
 ## Filters (per-profile)
 
 Filters are designed for speed and safety.

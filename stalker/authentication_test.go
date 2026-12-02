@@ -143,3 +143,81 @@ func TestHandshakeChallengeLifecycle(t *testing.T) {
 		t.Fatal("rejected handshake changed session")
 	}
 }
+
+func TestSTBEmuTVRequestFlow(t *testing.T) {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.Header.Get("User-Agent") != "StbEmuTV/1011.6 CFNetwork/3896.100.1.1.1 Darwin/27.0.0" {
+			t.Error("wrong client identity")
+		}
+		if r.Header.Get("Accept-Language") != "en-us" {
+			t.Error("wrong language")
+		}
+		for _, key := range []string{"X-User-Agent", "Origin", "Referer"} {
+			if r.Header.Get(key) != "" {
+				t.Errorf("unexpected header %s", key)
+			}
+		}
+		for key, expected := range map[string]string{"mac": "00:1A:79:00:00:01", "stb_lang": "en_GB", "timezone": "Europe/London"} {
+			cookie, err := r.Cookie(key)
+			if err != nil || cookie.Value != expected {
+				t.Errorf("incorrect cookie %s", key)
+			}
+		}
+		if _, err := r.Cookie("sn"); err == nil {
+			t.Error("serial cookie should be omitted")
+		}
+		q := r.URL.Query()
+		if q.Get("action") == "handshake" {
+			if _, exists := q["token"]; exists {
+				t.Error("token query must be omitted")
+			}
+			if r.Header.Get("Authorization") != "Bearer previous-token" {
+				t.Error("resume token must be in bearer header")
+			}
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: "fresh", Path: "/"})
+			w.Write([]byte(`{"js":{"token":"new-token","random":"fresh-random","not_valid":0}}`))
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer new-token" {
+			t.Error("fresh token not used")
+		}
+		if _, exists := q["stb_type"]; exists {
+			t.Error("extra stb_type query parameter")
+		}
+		var metrics map[string]string
+		if err := json.Unmarshal([]byte(q.Get("metrics")), &metrics); err != nil {
+			t.Fatal(err)
+		}
+		if metrics["random"] != "fresh-random" || metrics["model"] != "MAG250" {
+			t.Error("incorrect metrics")
+		}
+		if cookie, err := r.Cookie("session"); err != nil || cookie.Value != "fresh" {
+			t.Error("session cookie lost")
+		}
+		w.Write([]byte(`{"js":{"id":"test-account","status":"0","blocked":"0"}}`))
+	}))
+	defer server.Close()
+	p := &Portal{STBEmuTV: true, Location: server.URL, Token: "previous-token", MAC: "00:1A:79:00:00:01", Model: "MAG250", SerialNumber: "test-serial", TimeZone: "Europe/London"}
+	if err := p.handshake(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.authenticateWithDeviceIDs(); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 {
+		t.Fatalf("unexpected request count: %d", requests)
+	}
+}
+
+func TestStandardHeadersUnchanged(t *testing.T) {
+	p := &Portal{}
+	req := httptest.NewRequest("GET", "http://example.test/?action=handshake&token=legacy", nil)
+	req.Header.Set("User-Agent", "legacy-client")
+	req.Header.Set("Cookie", "sn=legacy; mac=encoded")
+	p.applySTBEmuTVHeaders(req)
+	if req.Header.Get("User-Agent") != "legacy-client" || req.Header.Get("Cookie") != "sn=legacy; mac=encoded" || req.URL.Query().Get("token") != "legacy" {
+		t.Fatal("standard mode changed")
+	}
+}
